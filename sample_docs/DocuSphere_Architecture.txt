@@ -1,0 +1,6 @@
+DocuSphere AI Architecture Overview:
+DocuSphere is an enterprise-grade Retrieval-Augmented Generation (RAG) knowledge management system.
+The system chunks uploaded technical documents into overlapping segments and maps each chunk into a 384-dimensional vector space.
+When a user submits a natural language question, the RAG engine transforms the user prompt into a query embedding and applies Cosine Similarity across all chunk vectors.
+The top-K most similar chunks are retrieved and provided as grounded contextual references to construct an accurate, hallucination-free answer with exact document citations.
+All user accounts, metadata, vector embeddings, and conversation histories are persistently stored in MySQL tables.

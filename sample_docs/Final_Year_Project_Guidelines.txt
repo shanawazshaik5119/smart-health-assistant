@@ -1,0 +1,23 @@
+# Final Year Project Guidelines: Advanced Web Architecture and RAG Systems
+
+## 1. Project Objectives
+The objective of this final year computer science engineering project is to build an enterprise-level intelligent knowledge repository using state-of-the-art Web technologies (React.js frontend, Spring Boot backend, MySQL database) combined with Retrieval-Augmented Generation (RAG) and high-dimensional vector search.
+
+## 2. Theoretical Background: RAG & Vector Embeddings
+Retrieval-Augmented Generation (RAG) resolves the critical vulnerability of Large Language Models: hallucinations and outdated training cutoff data. 
+By preprocessing unstructured enterprise documents (such as PDF and text files) into normalized semantic chunks, vector embeddings can be generated and compared using Cosine Similarity metrics.
+When an evaluation examiner or user submits a query:
+1. The question is projected into vector space.
+2. The Top-K nearest neighbour chunks are retrieved from the vector store.
+3. The context is synthesized into an answer accompanied by verifiable source citations.
+
+## 3. Database Integrity & Security
+All sensitive credentials must be hashed using the BCrypt cryptographic algorithm with salt rounds.
+Session management is stateless using industry-standard JSON Web Tokens (JWT) adhering to RFC 7519.
+Relational integrity is enforced using foreign keys across users, documents, chunks, and conversational sessions.
+
+## 4. Evaluation Criteria
+Viva and project panel evaluators typically inspect:
+- Modularity of the codebase (Separation of concerns between Controller, Service, Repository, DTO).
+- Real-time performance metrics (execution time in milliseconds).
+- Clean interactive UI with responsive layout and glassmorphism styling.

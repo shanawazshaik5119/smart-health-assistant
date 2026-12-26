@@ -1,0 +1,78 @@
+# Smart Health Companion (SHC) — One-Click Render Blueprint
+# Provisions:
+#   1. Managed Cloud PostgreSQL database (shc-db) for logins & all health records
+#   2. Spring Boot Java 17 Web Service (shc-backend) built from backend/Dockerfile
+#   3. React/Vite Static Site (shc-frontend)
+#
+# After deploying, update:
+#   - shc-backend env var APP_CORS_ALLOWED_ORIGINS = https://<your-frontend-subdomain>.onrender.com
+#   - shc-frontend env var VITE_API_URL            = https://<your-backend-subdomain>.onrender.com/api
+#   (and trigger a manual deploy of shc-frontend so Vite embeds VITE_API_URL at build time)
+
+databases:
+  - name: shc-db
+    plan: free
+    databaseName: shc_db
+    user: shc_user
+
+services:
+  - type: web
+    name: shc-backend
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: postgres
+      - key: DB_HOST
+        fromDatabase:
+          name: shc-db
+          property: host
+      - key: DB_PORT
+        fromDatabase:
+          name: shc-db
+          property: port
+      - key: DB_NAME
+        fromDatabase:
+          name: shc-db
+          property: database
+      - key: DB_USERNAME
+        fromDatabase:
+          name: shc-db
+          property: user
+      - key: DB_PASSWORD
+        fromDatabase:
+          name: shc-db
+          property: password
+      - key: DB_SSLMODE
+        value: require
+      - key: APP_JWT_SECRET
+        generateValue: true
+      - key: APP_TIMEZONE
+        value: Asia/Kolkata
+      - key: APP_CORS_ALLOWED_ORIGINS
+        value: http://localhost:3000,https://shc-frontend.onrender.com
+      - key: JPA_SHOW_SQL
+        value: "false"
+      - key: RAG_EMBEDDING_PROVIDER
+        value: lexical
+      - key: RAG_LLM_PROVIDER
+        value: none
+      - key: CAREGIVER_NOTIFICATION_PROVIDER
+        value: console
+
+  - type: web
+    name: shc-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_URL
+        value: https://shc-backend.onrender.com/api

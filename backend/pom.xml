@@ -46,6 +46,13 @@
 			<scope>runtime</scope>
 		</dependency>
 
+		<!-- PostgreSQL Driver (for Render Postgres, Supabase, Neon, Railway Postgres) -->
+		<dependency>
+			<groupId>org.postgresql</groupId>
+			<artifactId>postgresql</artifactId>
+			<scope>runtime</scope>
+		</dependency>
+
 		<!-- H2 in-memory DB for fallback / testing -->
 		<dependency>
 			<groupId>com.h2database</groupId>

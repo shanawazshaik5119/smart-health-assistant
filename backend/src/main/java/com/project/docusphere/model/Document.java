@@ -1,10 +1,11 @@
 package com.project.docusphere.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "documents")
+@Table(name = "documents", indexes = @Index(name = "idx_documents_uploaded_by", columnList = "uploaded_by"))
 public class Document {
 
     @Id
@@ -29,6 +30,7 @@ public class Document {
     @Column(length = 30)
     private String status = "PROCESSED";
 
+    @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "uploaded_by", nullable = false)
     private User uploadedBy;

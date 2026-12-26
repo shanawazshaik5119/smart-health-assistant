@@ -1,6 +1,10 @@
 node_modules/
 frontend/dist/
+.env
+.env.local
 frontend/.env
+frontend/.env.local
+backend/.env
 backend/target/
 *.class
 .idea/

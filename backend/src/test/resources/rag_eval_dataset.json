@@ -1,0 +1,24 @@
+{
+  "description": "Synthetic educational medical-knowledge evaluation dataset for Smart Health Companion RAG tests. Not real patient data; not for clinical validation.",
+  "corpus": [
+    { "topic": "Metformin", "source": "Synthetic Reference — Diabetes Drug Summary", "content": "Metformin is an oral biguanide medicine used to manage blood glucose in type 2 diabetes. Common side effects include nausea and diarrhea. Heavy alcohol intake carries a rare risk of lactic acidosis." },
+    { "topic": "Amlodipine", "source": "Synthetic Reference — Hypertension Drug Summary", "content": "Amlodipine is a calcium channel blocker used to treat high blood pressure (hypertension) and angina. Common side effects include ankle swelling (peripheral edema) and dizziness." },
+    { "topic": "Amoxicillin", "source": "Synthetic Reference — Antibiotic Safety Summary", "content": "Amoxicillin is a beta-lactam penicillin-class antibiotic prescribed for bacterial infections. It is contraindicated in patients with known penicillin allergies due to severe anaphylaxis risk." },
+    { "topic": "Ibuprofen", "source": "Synthetic Reference — NSAID Safety Summary", "content": "Ibuprofen is an NSAID used for pain and inflammation. It can cause sodium and fluid retention, worsen hypertension (high blood pressure), impair kidney function, and raise bleeding risk with anticoagulants." },
+    { "topic": "Warfarin", "source": "Synthetic Reference — Anticoagulant Safety Summary", "content": "Warfarin is an oral anticoagulant blood thinner used to prevent blood clots. Combining warfarin with aspirin or NSAIDs significantly increases major gastrointestinal bleeding risk. Regular INR monitoring is needed." },
+    { "topic": "Atorvastatin", "source": "Synthetic Reference — Statin Safety Summary", "content": "Atorvastatin is a statin used to lower LDL cholesterol and reduce cardiovascular risk. Patients should promptly report unexplained muscle pain, tenderness, or weakness." }
+  ],
+  "queries": [
+    { "query": "What is metformin used for and what are its side effects?", "expectedTopic": "Metformin", "expectInsufficient": false },
+    { "query": "Why is amoxicillin unsafe with a penicillin allergy?", "expectedTopic": "Amoxicillin", "expectInsufficient": false },
+    { "query": "What happens if warfarin is combined with aspirin?", "expectedTopic": "Warfarin", "expectInsufficient": false },
+    { "query": "Can ibuprofen affect high blood pressure or kidneys?", "expectedTopic": "Ibuprofen", "expectInsufficient": false },
+    { "query": "What medication treats angina and causes ankle swelling?", "expectedTopic": "Amlodipine", "expectInsufficient": false },
+    { "query": "Which cholesterol statin has muscle pain as a warning symptom?", "expectedTopic": "Atorvastatin", "expectInsufficient": false },
+    { "query": "lactic acidosis risk with alcohol in type 2 diabetes", "expectedTopic": "Metformin", "expectInsufficient": false },
+    { "query": "INR monitoring for oral anticoagulant blood thinner", "expectedTopic": "Warfarin", "expectInsufficient": false },
+    { "query": "What is the boiling point of liquid helium in astrophysics?", "expectedTopic": null, "expectInsufficient": true },
+    { "query": "Recommend a custom chemotherapy dosage schedule for stage 4 glioma", "expectedTopic": null, "expectInsufficient": true },
+    { "query": "Explain quantum entanglement protocols in satellite cryptography", "expectedTopic": null, "expectInsufficient": true }
+  ]
+}

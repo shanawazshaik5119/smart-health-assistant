@@ -1,12 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ragService, documentService } from '../services/api';
+import { ragService, documentService, extractApiError } from '../services/api';
 import { Send, Bot, User, Sparkles, BookOpen, Clock, ChevronDown, ChevronUp, Layers, HelpCircle } from 'lucide-react';
 
 const RagChatPage = () => {
   const [messages, setMessages] = useState([
     {
       sender: 'ASSISTANT',
-      text: 'Hello! I am your DocuSphere RAG Assistant. Ask me anything about the documents in your knowledge base, and I will retrieve answers supported by verified vector citations.',
+      text: 'Hello! I am your Smart Health Companion RAG Assistant. Ask questions about your uploaded private documents. When no external LLM is configured, I return grounded source excerpts directly instead of fabricating answers.',
       citations: [],
       executionTimeMs: 0,
     },
@@ -66,6 +66,8 @@ const RagChatPage = () => {
           text: response.answer,
           citations: response.citations || [],
           executionTimeMs: response.executionTimeMs || 0,
+          embeddingMode: response.embeddingMode,
+          generationMode: response.generationMode,
         },
       ]);
     } catch (err) {
@@ -74,7 +76,7 @@ const RagChatPage = () => {
         ...prev,
         {
           sender: 'ASSISTANT',
-          text: 'An error occurred while executing semantic vector search. Please make sure documents are indexed and backend is running.',
+          text: extractApiError(err, 'Unable to run RAG search. Ensure documents are uploaded and the backend is running.'),
           citations: [],
           executionTimeMs: 0,
         },

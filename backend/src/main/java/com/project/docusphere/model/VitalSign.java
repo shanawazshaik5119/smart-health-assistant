@@ -1,16 +1,18 @@
 package com.project.docusphere.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "vital_signs")
+@Table(name = "vital_signs", indexes = @Index(name = "idx_vitals_user_date", columnList = "user_id,log_date"))
 public class VitalSign {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
     private User user;

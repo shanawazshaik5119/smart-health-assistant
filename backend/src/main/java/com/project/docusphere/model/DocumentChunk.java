@@ -1,22 +1,27 @@
 package com.project.docusphere.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "document_chunks")
+@Table(name = "document_chunks", indexes = @Index(name = "idx_doc_chunks_document", columnList = "document_id"))
 public class DocumentChunk {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "document_id", nullable = false)
     private Document document;
 
     @Column(name = "chunk_index", nullable = false)
     private Integer chunkIndex;
+
+    @Column(name = "page_number")
+    private Integer pageNumber;
 
     @Column(nullable = false, columnDefinition = "TEXT")
     private String content;
@@ -33,8 +38,13 @@ public class DocumentChunk {
     public DocumentChunk() {}
 
     public DocumentChunk(Document document, Integer chunkIndex, String content, Integer tokenCount, String embeddingVector) {
+        this(document, chunkIndex, null, content, tokenCount, embeddingVector);
+    }
+
+    public DocumentChunk(Document document, Integer chunkIndex, Integer pageNumber, String content, Integer tokenCount, String embeddingVector) {
         this.document = document;
         this.chunkIndex = chunkIndex;
+        this.pageNumber = pageNumber;
         this.content = content;
         this.tokenCount = tokenCount;
         this.embeddingVector = embeddingVector;
@@ -49,6 +59,9 @@ public class DocumentChunk {
 
     public Integer getChunkIndex() { return chunkIndex; }
     public void setChunkIndex(Integer chunkIndex) { this.chunkIndex = chunkIndex; }
+
+    public Integer getPageNumber() { return pageNumber; }
+    public void setPageNumber(Integer pageNumber) { this.pageNumber = pageNumber; }
 
     public String getContent() { return content; }
     public void setContent(String content) { this.content = content; }

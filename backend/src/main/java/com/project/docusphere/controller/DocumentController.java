@@ -1,64 +1,40 @@
 package com.project.docusphere.controller;
 
 import com.project.docusphere.model.Document;
-import com.project.docusphere.repository.DocumentRepository;
 import com.project.docusphere.service.RagVectorService;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 @RestController
 @RequestMapping("/api/documents")
 public class DocumentController {
-
     private final RagVectorService ragVectorService;
-    private final DocumentRepository documentRepository;
-
-    public DocumentController(RagVectorService ragVectorService, DocumentRepository documentRepository) {
-        this.ragVectorService = ragVectorService;
-        this.documentRepository = documentRepository;
-    }
+    public DocumentController(RagVectorService ragVectorService) { this.ragVectorService = ragVectorService; }
 
     @PostMapping("/upload")
-    public ResponseEntity<?> uploadDocument(
-            @RequestParam("file") MultipartFile file,
-            @RequestParam(value = "title", required = false) String title) {
-        try {
-            if (file.isEmpty()) {
-                return ResponseEntity.badRequest().body(Map.of("error", "File cannot be empty"));
-            }
-
-            Document document = ragVectorService.ingestDocument(file, title);
-
-            Map<String, Object> response = new HashMap<>();
-            response.put("message", "Document successfully ingested and indexed into Vector Store");
-            response.put("documentId", document.getId());
-            response.put("title", document.getTitle());
-            response.put("totalChunks", document.getTotalChunks());
-            response.put("fileType", document.getFileType());
-
-            return ResponseEntity.ok(response);
-        } catch (Exception e) {
-            return ResponseEntity.internalServerError().body(Map.of("error", "Failed to ingest document: " + e.getMessage()));
-        }
+    public ResponseEntity<Map<String, Object>> uploadDocument(@RequestParam("file") MultipartFile file,
+                                                              @RequestParam(value = "title", required = false) String title) {
+        Document doc = ragVectorService.ingestDocument(file, title);
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("message", "Document extracted, chunked, and indexed into your private knowledge store");
+        response.put("documentId", doc.getId()); response.put("title", doc.getTitle());
+        response.put("totalChunks", doc.getTotalChunks()); response.put("fileType", doc.getFileType());
+        response.put("fileSize", doc.getFileSize());
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
     @GetMapping
-    public ResponseEntity<List<Document>> listAllDocuments() {
-        List<Document> documents = documentRepository.findAllByOrderByCreatedAtDesc();
-        return ResponseEntity.ok(documents);
-    }
+    public ResponseEntity<List<Document>> listMyDocuments() { return ResponseEntity.ok(ragVectorService.listCurrentUserDocuments()); }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<?> deleteDocument(@PathVariable Long id) {
-        if (!documentRepository.existsById(id)) {
-            return ResponseEntity.notFound().build();
-        }
-        documentRepository.deleteById(id);
-        return ResponseEntity.ok(Map.of("message", "Document and associated vector chunks deleted successfully"));
+    public ResponseEntity<Map<String, String>> deleteDocument(@PathVariable Long id) {
+        ragVectorService.deleteCurrentUserDocument(id);
+        return ResponseEntity.ok(Map.of("message", "Document and associated chunks deleted successfully"));
     }
 }

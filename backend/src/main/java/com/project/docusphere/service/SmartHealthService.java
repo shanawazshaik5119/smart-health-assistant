@@ -1,13 +1,25 @@
 package com.project.docusphere.service;
 
+import com.project.docusphere.dto.RagQueryResponse;
+import com.project.docusphere.exception.ApiException;
 import com.project.docusphere.model.*;
 import com.project.docusphere.repository.*;
+import com.project.docusphere.service.adherence.AdherenceService;
+import com.project.docusphere.service.caregiver.CaregiverAlertService;
+import com.project.docusphere.service.document.DocumentProcessingService;
+import com.project.docusphere.service.rag.VectorMath;
+import com.project.docusphere.service.safety.MedicationSafetyService;
 import jakarta.annotation.PostConstruct;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.net.URI;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 
 @Service
@@ -23,439 +35,339 @@ public class SmartHealthService {
     private final MedicalKnowledgeRepository knowledgeRepository;
     private final UserService userService;
     private final RagVectorService ragVectorService;
+    private final DocumentProcessingService documentProcessingService;
+    private final MedicationSafetyService safetyService;
+    private final AdherenceService adherenceService;
+    private final CaregiverAlertService caregiverAlertService;
 
-    public SmartHealthService(PatientProfileRepository profileRepository,
-                              MedicationRepository medicationRepository,
-                              DoseLogRepository doseLogRepository,
-                              AppointmentRepository appointmentRepository,
-                              MedicalRecordRepository recordRepository,
-                              VitalSignRepository vitalRepository,
-                              CaregiverContactRepository caregiverRepository,
-                              MedicalKnowledgeRepository knowledgeRepository,
-                              UserService userService,
-                              RagVectorService ragVectorService) {
-        this.profileRepository = profileRepository;
-        this.medicationRepository = medicationRepository;
-        this.doseLogRepository = doseLogRepository;
-        this.appointmentRepository = appointmentRepository;
-        this.recordRepository = recordRepository;
-        this.vitalRepository = vitalRepository;
-        this.caregiverRepository = caregiverRepository;
-        this.knowledgeRepository = knowledgeRepository;
-        this.userService = userService;
-        this.ragVectorService = ragVectorService;
+    public SmartHealthService(PatientProfileRepository profileRepository, MedicationRepository medicationRepository,
+                              DoseLogRepository doseLogRepository, AppointmentRepository appointmentRepository,
+                              MedicalRecordRepository recordRepository, VitalSignRepository vitalRepository,
+                              CaregiverContactRepository caregiverRepository, MedicalKnowledgeRepository knowledgeRepository,
+                              UserService userService, RagVectorService ragVectorService,
+                              DocumentProcessingService documentProcessingService, MedicationSafetyService safetyService,
+                              AdherenceService adherenceService, CaregiverAlertService caregiverAlertService) {
+        this.profileRepository = profileRepository; this.medicationRepository = medicationRepository;
+        this.doseLogRepository = doseLogRepository; this.appointmentRepository = appointmentRepository;
+        this.recordRepository = recordRepository; this.vitalRepository = vitalRepository;
+        this.caregiverRepository = caregiverRepository; this.knowledgeRepository = knowledgeRepository;
+        this.userService = userService; this.ragVectorService = ragVectorService;
+        this.documentProcessingService = documentProcessingService; this.safetyService = safetyService;
+        this.adherenceService = adherenceService; this.caregiverAlertService = caregiverAlertService;
     }
 
-    /**
-     * Seeds initial verified medical knowledge base for RAG vector retrieval
-     */
     @PostConstruct
     public void seedMedicalKnowledge() {
         if (knowledgeRepository.count() == 0) {
             List<String[]> entries = List.of(
-                    new String[]{"Metformin", "Metformin is an oral biguanide medicine used to manage blood sugar in type 2 diabetes. Common side effects include mild nausea and diarrhea. It carries a rare risk of lactic acidosis when combined with heavy alcohol intake.", "FDA / ADA Clinical Guidelines 2026"},
-                    new String[]{"Amlodipine", "Amlodipine is a dihydropyridine calcium channel blocker used to treat essential hypertension and coronary artery disease (angina). Common side effects include peripheral ankle edema and flushing.", "AHA Hypertension Compendium"},
-                    new String[]{"Amoxicillin", "Amoxicillin is a moderate-spectrum beta-lactam penicillin-class antibiotic used for bacterial infections. It is strictly contraindicated in patients with known penicillin allergies due to life-threatening anaphylaxis risk.", "Infectious Diseases Society of America (IDSA)"},
-                    new String[]{"Ibuprofen", "Ibuprofen is a nonsteroidal anti-inflammatory drug (NSAID) used to relieve pain and reduce inflammation. NSAIDs cause sodium retention and may exacerbate high blood pressure (hypertension) or kidney impairment.", "Kidney Disease Outcomes Quality Initiative (KDOQI)"},
-                    new String[]{"Warfarin", "Warfarin is an oral anticoagulant used to prevent thromboembolic events. Co-administration with NSAIDs or aspirin significantly elevates major gastrointestinal bleeding risk.", "Chest Antithrombotic Therapy Guidelines"},
-                    new String[]{"Atorvastatin", "Atorvastatin is an HMG-CoA reductase inhibitor (statin) prescribed to lower LDL cholesterol and reduce cardiovascular risk. Patients should report unexplained muscle pain or tenderness.", "ACC/AHA Cholesterol Guidelines"}
+                    new String[]{"Metformin", "Metformin is an oral biguanide medicine commonly used to help manage blood glucose in type 2 diabetes. Common side effects include mild nausea, stomach upset, and diarrhea. Heavy alcohol intake increases a rare risk of lactic acidosis. Always confirm dosing with your prescriber.", "Educational Reference (ADA / FDA Labeling Summary)"},
+                    new String[]{"Amlodipine", "Amlodipine is a dihydropyridine calcium channel blocker used to treat hypertension (high blood pressure) and angina. Common side effects include ankle swelling (peripheral edema), dizziness, and flushing. Do not stop blood pressure medicine abruptly without medical advice.", "Educational Reference (AHA Hypertension Summary)"},
+                    new String[]{"Amoxicillin", "Amoxicillin is a beta-lactam penicillin-class antibiotic used for certain bacterial infections. It is contraindicated in patients with known penicillin allergy because of risk of severe allergic reaction (anaphylaxis). Complete prescribed antibiotic courses only as directed by your clinician.", "Educational Reference (IDSA Antibiotic Safety Summary)"},
+                    new String[]{"Ibuprofen", "Ibuprofen is a nonsteroidal anti-inflammatory drug (NSAID) used for pain, fever, and inflammation. NSAIDs can cause stomach irritation, sodium/fluid retention, elevated blood pressure, and reduced kidney function, and increase bleeding risk when combined with anticoagulants like warfarin.", "Educational Reference (FDA NSAID Safety Summary)"},
+                    new String[]{"Warfarin", "Warfarin is an oral anticoagulant (blood thinner) used to help prevent blood clots. Combining warfarin with aspirin or NSAIDs (such as ibuprofen or naproxen) significantly increases major gastrointestinal and systemic bleeding risk. Regular INR monitoring and pharmacist review are important.", "Educational Reference (CHEST Antithrombotic Summary)"},
+                    new String[]{"Atorvastatin", "Atorvastatin is an HMG-CoA reductase inhibitor (statin) used to lower LDL cholesterol and reduce cardiovascular risk. Common side effects are generally mild; unexplained muscle pain, tenderness, or weakness should be reported promptly to a healthcare provider.", "Educational Reference (ACC/AHA Cholesterol Summary)"},
+                    new String[]{"Aspirin", "Aspirin (acetylsalicylic acid) is an antiplatelet/NSAID agent used for fever, pain, or physician-directed cardiovascular prevention. It increases bleeding risk when combined with anticoagulants such as warfarin and can trigger respiratory symptoms in aspirin-sensitive asthma.", "Educational Reference (FDA Drug Labeling Summary)"},
+                    new String[]{"Lisinopril", "Lisinopril is an ACE inhibitor used to manage high blood pressure and heart failure. Common side effects include a dry cough and lightheadedness. Combining ACE inhibitors with NSAIDs can reduce blood-pressure control and increase kidney stress.", "Educational Reference (AHA/ACC Hypertension Summary)"}
             );
-
             for (String[] entry : entries) {
-                float[] vector = ragVectorService.computeTextEmbedding(entry[1]);
-                StringBuilder sb = new StringBuilder();
-                for (int i = 0; i < vector.length; i++) {
-                    sb.append(vector[i]);
-                    if (i < vector.length - 1) sb.append(",");
-                }
-                knowledgeRepository.save(new MedicalKnowledge(entry[0], entry[1], entry[2], sb.toString()));
+                float[] vector = ragVectorService.computeTextEmbedding(entry[0] + " " + entry[1]);
+                knowledgeRepository.save(new MedicalKnowledge(entry[0], entry[1], entry[2], VectorMath.serialize(vector)));
             }
         }
     }
 
-    // --- Profile Operations ---
+    @Transactional
     public PatientProfile getProfile() {
         User user = userService.getCurrentAuthenticatedUser();
-        return profileRepository.findByUser(user)
-                .orElseGet(() -> profileRepository.save(new PatientProfile(user)));
+        return profileRepository.findByUser(user).orElseGet(() -> profileRepository.save(new PatientProfile(user)));
     }
 
     @Transactional
     public PatientProfile saveProfile(PatientProfile updated) {
         User user = userService.getCurrentAuthenticatedUser();
-        PatientProfile profile = profileRepository.findByUser(user)
-                .orElseGet(() -> new PatientProfile(user));
-
-        profile.setAge(updated.getAge());
-        profile.setGender(updated.getGender());
-        profile.setDateOfBirth(updated.getDateOfBirth());
-        profile.setBloodType(updated.getBloodType());
-        profile.setHeight(updated.getHeight());
-        profile.setWeight(updated.getWeight());
-        profile.setPhone(updated.getPhone());
-        profile.setAddress(updated.getAddress());
-        profile.setEmergencyContact(updated.getEmergencyContact());
-        profile.setProfileImageUrl(updated.getProfileImageUrl());
-        profile.setAllergies(updated.getAllergies());
-        profile.setConditions(updated.getConditions());
-
+        PatientProfile profile = profileRepository.findByUser(user).orElseGet(() -> new PatientProfile(user));
+        if (updated.getAge() != null && (updated.getAge() < 0 || updated.getAge() > 150)) throw new ApiException(HttpStatus.BAD_REQUEST, "Age must be between 0 and 150");
+        if (updated.getHeight() != null && (updated.getHeight() <= 0 || updated.getHeight() > 300)) throw new ApiException(HttpStatus.BAD_REQUEST, "Height must be between 0 and 300 cm");
+        if (updated.getWeight() != null && (updated.getWeight() <= 0 || updated.getWeight() > 500)) throw new ApiException(HttpStatus.BAD_REQUEST, "Weight must be between 0 and 500 kg");
+        profile.setAge(updated.getAge()); profile.setGender(trimOrNull(updated.getGender(), 20));
+        profile.setDateOfBirth(trimOrNull(updated.getDateOfBirth(), 30)); profile.setBloodType(trimOrNull(updated.getBloodType(), 10));
+        profile.setHeight(updated.getHeight()); profile.setWeight(updated.getWeight());
+        profile.setPhone(trimOrNull(updated.getPhone(), 50)); profile.setAddress(trimOrNull(updated.getAddress(), 255));
+        profile.setEmergencyContact(trimOrNull(updated.getEmergencyContact(), 150));
+        profile.setProfileImageUrl(sanitizeHttpUrl(updated.getProfileImageUrl()));
+        profile.setAllergies(trimOrNull(updated.getAllergies(), 2000)); profile.setConditions(trimOrNull(updated.getConditions(), 2000));
         return profileRepository.save(profile);
     }
 
-    // --- Medication Management ---
-    public List<Medication> getMedications() {
-        User user = userService.getCurrentAuthenticatedUser();
-        return medicationRepository.findByUserOrderByCreatedAtDesc(user);
-    }
+    @Transactional(readOnly = true)
+    public List<Medication> getMedications() { return medicationRepository.findByUserOrderByCreatedAtDesc(userService.getCurrentAuthenticatedUser()); }
 
     @Transactional
     public Medication addMedication(Medication med) {
         User user = userService.getCurrentAuthenticatedUser();
-        med.setUser(user);
-        return medicationRepository.save(med);
+        validateMedicationFields(med);
+        return medicationRepository.save(new Medication(user, med.getName().trim(), med.getDosage().trim(),
+                defaultIfBlank(med.getFrequency(), "Once daily"), defaultIfBlank(med.getTimeSchedule(), "08:00"),
+                defaultIfBlank(med.getFoodInstructions(), "After meals"), trimOrNull(med.getExpiryDate(), 20),
+                med.getStockQuantity() != null ? Math.max(0, med.getStockQuantity()) : 30));
+    }
+
+    @Transactional
+    public Medication updateMedication(Long id, Medication updated) {
+        User user = userService.getCurrentAuthenticatedUser();
+        Medication existing = medicationRepository.findByIdAndUser(id, user).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Medication not found"));
+        validateMedicationFields(updated);
+        existing.setName(updated.getName().trim()); existing.setDosage(updated.getDosage().trim());
+        existing.setFrequency(defaultIfBlank(updated.getFrequency(), "Once daily"));
+        existing.setTimeSchedule(defaultIfBlank(updated.getTimeSchedule(), "08:00"));
+        existing.setFoodInstructions(defaultIfBlank(updated.getFoodInstructions(), "After meals"));
+        existing.setExpiryDate(trimOrNull(updated.getExpiryDate(), 20));
+        if (updated.getStockQuantity() != null) existing.setStockQuantity(Math.max(0, updated.getStockQuantity()));
+        return medicationRepository.save(existing);
     }
 
     @Transactional
     public void deleteMedication(Long id) {
-        medicationRepository.deleteById(id);
+        User user = userService.getCurrentAuthenticatedUser();
+        Medication med = medicationRepository.findByIdAndUser(id, user).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Medication not found"));
+        medicationRepository.delete(med);
     }
 
-    // --- Dose Compliance Tracking ---
     @Transactional
-    public DoseLog toggleDose(Long medId, Integer doseIndex, String date) {
+    public DoseLog toggleDose(Long medId, Integer doseIndex, String date, String timezoneHeader) {
         User user = userService.getCurrentAuthenticatedUser();
-        Medication med = medicationRepository.findById(medId)
-                .orElseThrow(() -> new RuntimeException("Medication not found"));
-
-        String logDate = (date != null && !date.isBlank()) ? date : LocalDate.now().toString();
+        Medication med = medicationRepository.findByIdAndUser(medId, user).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Medication not found"));
         int dIndex = doseIndex != null ? doseIndex : 0;
-
+        int maxAllowed = adherenceService.isAsNeeded(med.getFrequency()) ? 10 : Math.max(1, adherenceService.getScheduledDoseCount(med.getFrequency()));
+        if (dIndex < 0 || dIndex >= maxAllowed) throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid doseIndex for medication schedule");
+        ZoneId zoneId = adherenceService.resolveZoneId(timezoneHeader);
+        String logDate;
+        if (date != null && !date.isBlank()) {
+            try { logDate = LocalDate.parse(date.trim()).toString(); }
+            catch (DateTimeParseException e) { throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid date format; expected YYYY-MM-DD"); }
+        } else logDate = adherenceService.currentDate(zoneId).toString();
         DoseLog log = doseLogRepository.findByMedicationAndLogDateAndDoseIndex(med, logDate, dIndex)
                 .orElseGet(() -> new DoseLog(med, user, logDate, dIndex, false));
-
-        log.setTaken(!log.getTaken());
-        return doseLogRepository.save(log);
-    }
-
-    public Map<String, Object> getTodaySchedule() {
-        User user = userService.getCurrentAuthenticatedUser();
-        List<Medication> meds = medicationRepository.findByUserOrderByCreatedAtDesc(user);
-        String today = LocalDate.now().toString();
-        List<DoseLog> logs = doseLogRepository.findByUserAndLogDate(user, today);
-
-        List<Map<String, Object>> schedule = new ArrayList<>();
-        int totalDoses = 0;
-        int takenDoses = 0;
-
-        for (Medication m : meds) {
-            int count = getDoseCount(m.getFrequency());
-            totalDoses += count;
-
-            List<Boolean> doses = new ArrayList<>();
-            for (int i = 0; i < count; i++) {
-                final int idx = i;
-                boolean isTaken = logs.stream()
-                        .anyMatch(l -> l.getMedication().getId().equals(m.getId()) && l.getDoseIndex() == idx && Boolean.TRUE.equals(l.getTaken()));
-                doses.add(isTaken);
-                if (isTaken) takenDoses++;
-            }
-
-            Map<String, Object> item = new HashMap<>();
-            item.put("id", m.getId());
-            item.put("name", m.getName());
-            item.put("dosage", m.getDosage());
-            item.put("frequency", m.getFrequency());
-            item.put("time", m.getTimeSchedule());
-            item.put("foodInstructions", m.getFoodInstructions());
-            item.put("doses", doses);
-            item.put("allTaken", doses.stream().allMatch(Boolean::booleanValue));
-            schedule.add(item);
+        log.setTaken(!Boolean.TRUE.equals(log.getTaken()));
+        try { return doseLogRepository.save(log); }
+        catch (DataIntegrityViolationException ex) {
+            DoseLog existing = doseLogRepository.findByMedicationAndLogDateAndDoseIndex(med, logDate, dIndex)
+                    .orElseThrow(() -> new ApiException(HttpStatus.CONFLICT, "Dose log conflict; please retry"));
+            existing.setTaken(!Boolean.TRUE.equals(existing.getTaken()));
+            return doseLogRepository.save(existing);
         }
-
-        int adherencePct = totalDoses > 0 ? Math.round(((float) takenDoses / totalDoses) * 100) : 0;
-
-        Map<String, Object> result = new HashMap<>();
-        result.put("date", today);
-        result.put("totalDoses", totalDoses);
-        result.put("takenDoses", takenDoses);
-        result.put("adherencePercentage", adherencePct);
-        result.put("schedule", schedule);
-        return result;
     }
 
-    public int getDoseCount(String freq) {
-        if ("Twice daily".equalsIgnoreCase(freq)) return 2;
-        if ("Three times daily".equalsIgnoreCase(freq)) return 3;
-        return 1;
+    @Transactional(readOnly = true)
+    public Map<String, Object> getTodaySchedule(String timezoneHeader) {
+        User user = userService.getCurrentAuthenticatedUser();
+        ZoneId zoneId = adherenceService.resolveZoneId(timezoneHeader);
+        String today = adherenceService.currentDate(zoneId).toString();
+        return adherenceService.buildTodaySchedule(medicationRepository.findByUserOrderByCreatedAtDesc(user), doseLogRepository.findByUserAndLogDate(user, today), zoneId);
     }
 
-    // --- Rule-Based Safety Engine ---
+    @Transactional(readOnly = true)
+    public Map<String, Object> getAdherenceHistory(int days, String timezoneHeader) {
+        User user = userService.getCurrentAuthenticatedUser();
+        ZoneId zoneId = adherenceService.resolveZoneId(timezoneHeader);
+        int windowDays = Math.min(Math.max(days, 1), 31);
+        LocalDate end = adherenceService.currentDate(zoneId), start = end.minusDays(windowDays - 1L);
+        return adherenceService.buildAdherenceHistory(medicationRepository.findByUserOrderByCreatedAtDesc(user),
+                doseLogRepository.findByUserAndLogDateBetween(user, start.toString(), end.toString()), windowDays, zoneId);
+    }
+
+    @Transactional(readOnly = true)
     public List<Map<String, String>> computeSafetyAlerts() {
         User user = userService.getCurrentAuthenticatedUser();
-        PatientProfile profile = profileRepository.findByUser(user).orElse(null);
-        List<Medication> meds = medicationRepository.findByUserOrderByCreatedAtDesc(user);
-
-        List<Map<String, String>> alerts = new ArrayList<>();
-        String allergiesStr = profile != null && profile.getAllergies() != null ? profile.getAllergies().toLowerCase() : "";
-        String conditionsStr = profile != null && profile.getConditions() != null ? profile.getConditions().toLowerCase() : "";
-
-        List<String> allergyList = Arrays.stream(allergiesStr.split(","))
-                .map(String::trim)
-                .filter(s -> !s.isBlank())
-                .toList();
-
-        Map<String, Integer> duplicates = new HashMap<>();
-
-        for (Medication m : meds) {
-            String nameLower = m.getName().toLowerCase();
-            duplicates.put(nameLower, duplicates.getOrDefault(nameLower, 0) + 1);
-
-            // 1. Allergy Conflict Check
-            for (String allergy : allergyList) {
-                if (nameLower.contains(allergy) || (allergy.contains("penicillin") && nameLower.contains("amoxicillin"))) {
-                    Map<String, String> alert = new HashMap<>();
-                    alert.put("level", "danger");
-                    alert.put("severity", "Severe");
-                    alert.put("title", "Allergy conflict: " + m.getName());
-                    alert.put("note", "Matches a recorded allergy (" + allergy + "). Critical review required before consumption.");
-                    alerts.add(alert);
-                }
-            }
-
-            // 2. Condition Conflict Check
-            if (conditionsStr.contains("hypertension") && nameLower.contains("ibuprofen")) {
-                Map<String, String> alert = new HashMap<>();
-                alert.put("level", "warn");
-                alert.put("severity", "Moderate");
-                alert.put("title", "Condition Warning: Ibuprofen + Hypertension");
-                alert.put("note", "NSAIDs like Ibuprofen cause fluid retention and may elevate blood pressure.");
-                alerts.add(alert);
-            }
-
-            // 3. Expiry Check
-            if (m.getExpiryDate() != null && !m.getExpiryDate().isBlank()) {
-                try {
-                    LocalDate expiry = LocalDate.parse(m.getExpiryDate());
-                    if (expiry.isBefore(LocalDate.now())) {
-                        Map<String, String> alert = new HashMap<>();
-                        alert.put("level", "danger");
-                        alert.put("severity", "Severe");
-                        alert.put("title", "Expired Medication: " + m.getName());
-                        alert.put("note", "Medicine expired on " + m.getExpiryDate() + ". Do not consume.");
-                        alerts.add(alert);
-                    } else if (expiry.isBefore(LocalDate.now().plusDays(30))) {
-                        Map<String, String> alert = new HashMap<>();
-                        alert.put("level", "warn");
-                        alert.put("severity", "Moderate");
-                        alert.put("title", "Expiring Soon: " + m.getName());
-                        alert.put("note", "Medicine will expire on " + m.getExpiryDate() + ". Please arrange a refill.");
-                        alerts.add(alert);
-                    }
-                } catch (Exception ignored) {}
-            }
-        }
-
-        // 4. Drug-Drug Interactions across all current medications
-        boolean hasWarfarin = meds.stream().anyMatch(m -> m.getName().toLowerCase().contains("warfarin"));
-        boolean hasAspirin = meds.stream().anyMatch(m -> m.getName().toLowerCase().contains("aspirin"));
-        if (hasWarfarin && hasAspirin) {
-            Map<String, String> alert = new HashMap<>();
-            alert.put("level", "danger");
-            alert.put("severity", "Severe");
-            alert.put("title", "Severe Drug Interaction: Warfarin + Aspirin");
-            alert.put("note", "Concurrent use of dual antithrombotic agents substantially increases major hemorrhage and GI bleeding risk.");
-            alerts.add(alert);
-        }
-
-        // 5. Duplicates
-        duplicates.forEach((drug, count) -> {
-            if (count > 1) {
-                Map<String, String> alert = new HashMap<>();
-                alert.put("level", "mild");
-                alert.put("severity", "Mild");
-                alert.put("title", "Duplicate Medicine: " + drug);
-                alert.put("note", "This medicine is listed " + count + " times in your current routine.");
-                alerts.add(alert);
-            }
-        });
-
-        return alerts;
+        return safetyService.evaluateAlerts(profileRepository.findByUser(user).orElse(null), medicationRepository.findByUserOrderByCreatedAtDesc(user));
     }
 
-    // --- Medical AI RAG Chatbot ---
+    @Transactional(readOnly = true)
+    public Map<String, Object> getSafetyReport() {
+        User user = userService.getCurrentAuthenticatedUser();
+        return safetyService.buildSafetyReport(profileRepository.findByUser(user).orElse(null), medicationRepository.findByUserOrderByCreatedAtDesc(user));
+    }
+
+    @Transactional(readOnly = true)
     public Map<String, Object> askMedicalAssistant(String query) {
-        long startTime = System.currentTimeMillis();
-        float[] queryVector = ragVectorService.computeTextEmbedding(query);
-        List<MedicalKnowledge> allDocs = knowledgeRepository.findAll();
-
-        MedicalKnowledge bestMatch = null;
-        double highestScore = -1.0;
-
-        for (MedicalKnowledge doc : allDocs) {
-            float[] docVec = deserializeVector(doc.getEmbeddingVector());
-            double sim = cosineSimilarity(queryVector, docVec);
-            if (sim > highestScore) {
-                highestScore = sim;
-                bestMatch = doc;
-            }
-        }
-
-        String answer;
+        RagQueryResponse rag = ragVectorService.queryMedicalAssistant(userService.getCurrentAuthenticatedUser(), query.trim(), 4);
         List<Map<String, Object>> citations = new ArrayList<>();
-
-        if (bestMatch != null && highestScore > 0.12) {
-            answer = String.format("Based on clinical knowledge retrieved from %s:\n\n%s\n\n*(This is general information grounded in reliable medical sources, not direct medical advice. Always consult your physician).* ",
-                    bestMatch.getSourceReference(), bestMatch.getContent());
-
-            Map<String, Object> cit = new HashMap<>();
-            cit.put("topic", bestMatch.getTopic());
-            cit.put("source", bestMatch.getSourceReference());
-            cit.put("similarity", Math.round(highestScore * 1000.0) / 10.0);
-            cit.put("snippet", bestMatch.getContent());
+        for (RagQueryResponse.Citation c : rag.getCitations()) {
+            Map<String, Object> cit = new LinkedHashMap<>();
+            cit.put("topic", c.getDocumentTitle());
+            cit.put("source", "USER_DOCUMENT".equals(c.getSourceType())
+                    ? "Your Uploaded Document" + (c.getPageNumber() != null ? " (Page " + c.getPageNumber() + ")" : "")
+                    : "Built-in Educational Knowledge");
+            cit.put("sourceType", c.getSourceType());
+            cit.put("similarity", Math.round(c.getSimilarityScore() * 1000.0) / 10.0);
+            cit.put("snippet", c.getSnippet());
+            cit.put("citedInAnswer", Boolean.TRUE.equals(c.getCitedInAnswer()));
             citations.add(cit);
-        } else {
-            answer = "I couldn't locate specific medical parameters matching your query in the verified knowledge base. In the full Smart Health Companion system, this query activates the clinical vector store and RAG pipeline before an LLM generates a grounded response.";
         }
-
-        long latency = System.currentTimeMillis() - startTime;
-        Map<String, Object> response = new HashMap<>();
-        response.put("answer", answer);
-        response.put("citations", citations);
-        response.put("latencyMs", latency);
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("answer", rag.getAnswer()); response.put("citations", citations);
+        response.put("latencyMs", rag.getExecutionTimeMs()); response.put("embeddingMode", rag.getEmbeddingMode());
+        response.put("generationMode", rag.getGenerationMode()); response.put("modelName", rag.getModelName());
+        response.put("fallbackUsed", rag.isFallbackUsed()); response.put("insufficientEvidence", rag.isInsufficientEvidence());
+        response.put("statusNote", rag.getStatusNote());
         return response;
     }
 
-    // --- Appointments ---
-    public List<Appointment> getAppointments() {
-        User user = userService.getCurrentAuthenticatedUser();
-        return appointmentRepository.findByUserOrderByAppointmentDateAscAppointmentTimeAsc(user);
-    }
+    @Transactional(readOnly = true)
+    public List<Appointment> getAppointments() { return appointmentRepository.findByUserOrderByAppointmentDateAscAppointmentTimeAsc(userService.getCurrentAuthenticatedUser()); }
 
     @Transactional
     public Appointment addAppointment(Appointment appt) {
         User user = userService.getCurrentAuthenticatedUser();
-        appt.setUser(user);
-        return appointmentRepository.save(appt);
+        if (appt.getDoctorName() == null || appt.getDoctorName().isBlank()) throw new ApiException(HttpStatus.BAD_REQUEST, "Doctor name is required");
+        if (appt.getAppointmentDate() == null || appt.getAppointmentDate().isBlank()) throw new ApiException(HttpStatus.BAD_REQUEST, "Appointment date is required");
+        if (appt.getAppointmentTime() == null || appt.getAppointmentTime().isBlank()) throw new ApiException(HttpStatus.BAD_REQUEST, "Appointment time is required");
+        return appointmentRepository.save(new Appointment(user, appt.getDoctorName().trim(), appt.getAppointmentDate().trim(), appt.getAppointmentTime().trim(), trimOrNull(appt.getNotes(), 2000)));
     }
 
     @Transactional
     public void deleteAppointment(Long id) {
-        appointmentRepository.deleteById(id);
+        User user = userService.getCurrentAuthenticatedUser();
+        Appointment appt = appointmentRepository.findByIdAndUser(id, user).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Appointment not found"));
+        appointmentRepository.delete(appt);
     }
 
-    // --- Medical Records & NLP Summaries ---
-    public List<MedicalRecord> getRecords() {
-        User user = userService.getCurrentAuthenticatedUser();
-        return recordRepository.findByUserOrderByCreatedAtDesc(user);
-    }
+    @Transactional(readOnly = true)
+    public List<MedicalRecord> getRecords() { return recordRepository.findByUserOrderByCreatedAtDesc(userService.getCurrentAuthenticatedUser()); }
 
     @Transactional
     public MedicalRecord addRecord(String title, String rawContent) {
         User user = userService.getCurrentAuthenticatedUser();
-        String summary = generateRecordSummary(title, rawContent);
-        MedicalRecord record = new MedicalRecord(user, title, "Lab / Clinical Report", summary, rawContent);
-        return recordRepository.save(record);
+        String cleanTitle = (title == null || title.isBlank()) ? "Clinical Note" : title.trim();
+        if (cleanTitle.length() > 200) cleanTitle = cleanTitle.substring(0, 200);
+        String normalized = documentProcessingService.normalizeText(rawContent);
+        return recordRepository.save(new MedicalRecord(user, cleanTitle,
+                documentProcessingService.detectDocumentType(cleanTitle, normalized),
+                documentProcessingService.summarizeContent(cleanTitle, normalized), normalized));
+    }
+
+    @Transactional
+    public Map<String, Object> uploadRecordFile(MultipartFile file, String titleOverride, boolean indexForRag) {
+        User user = userService.getCurrentAuthenticatedUser();
+        DocumentProcessingService.ExtractionResult extracted = documentProcessingService.extractFromUpload(file);
+        String title = (titleOverride != null && !titleOverride.isBlank()) ? titleOverride.trim() : extracted.sanitizedFilename();
+        if (title.length() > 200) title = title.substring(0, 200);
+        MedicalRecord savedRecord = recordRepository.save(new MedicalRecord(user, title,
+                documentProcessingService.detectDocumentType(title, extracted.fullText()),
+                documentProcessingService.summarizeContent(title, extracted.fullText()), extracted.fullText()));
+        Long indexedDocId = indexForRag ? ragVectorService.indexExtractedText(user, title, extracted.sanitizedFilename(), extracted.fileType(), file.getSize(), extracted.pages()).getId() : null;
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("record", savedRecord); result.put("fileType", extracted.fileType());
+        result.put("pageCount", extracted.pageCount()); result.put("indexedDocumentId", indexedDocId);
+        return result;
     }
 
     @Transactional
     public void deleteRecord(Long id) {
-        recordRepository.deleteById(id);
+        User user = userService.getCurrentAuthenticatedUser();
+        MedicalRecord record = recordRepository.findByIdAndUser(id, user).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Medical record not found"));
+        recordRepository.delete(record);
     }
 
+    @Transactional(readOnly = true)
     public Map<String, Object> searchRecords(String query) {
         User user = userService.getCurrentAuthenticatedUser();
-        String intent = classifyIntent(query);
-        List<MedicalRecord> matches = (query == null || query.isBlank())
-                ? recordRepository.findByUserOrderByCreatedAtDesc(user)
-                : recordRepository.findByUserAndTitleContainingIgnoreCase(user, query);
-
-        Map<String, Object> result = new HashMap<>();
-        result.put("intent", intent);
-        result.put("records", matches);
+        String trimmed = query == null ? "" : query.trim();
+        List<MedicalRecord> matches = trimmed.isBlank() ? recordRepository.findByUserOrderByCreatedAtDesc(user) : recordRepository.searchByUserAndContent(user, trimmed);
+        Map<Long, String> snippets = new LinkedHashMap<>();
+        if (!trimmed.isBlank()) {
+            for (MedicalRecord r : matches) {
+                snippets.put(r.getId(), documentProcessingService.extractSearchSnippet(
+                        (r.getRawContent() != null && !r.getRawContent().isBlank()) ? r.getRawContent() : r.getSummary(), trimmed, 220));
+            }
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("intent", classifyIntent(trimmed)); result.put("query", trimmed);
+        result.put("count", matches.size()); result.put("records", matches); result.put("snippets", snippets);
         return result;
     }
 
-    private String classifyIntent(String q) {
-        if (q == null) return "GENERAL_SEARCH";
-        String lower = q.toLowerCase();
-        if (lower.matches(".*(blood|lab|test|glucose|cholesterol|lipid|sugar|cbc).*")) return "SEARCH_LAB_RESULT";
-        if (lower.matches(".*(prescri|medication|dose|tablet|pill|refill).*")) return "SEARCH_PRESCRIPTION";
-        if (lower.matches(".*(visit|checkup|appointment|doctor|consult|clinic).*")) return "SEARCH_VISIT_NOTE";
+    public String classifyIntent(String q) {
+        if (q == null || q.isBlank()) return "GENERAL_SEARCH";
+        String lower = q.toLowerCase(Locale.ROOT);
+        if (lower.matches(".*(blood|lab|test|glucose|hba1c|cholesterol|lipid|sugar|cbc|hemoglobin|creatinine).*")) return "SEARCH_LAB_RESULT";
+        if (lower.matches(".*(prescri|medication|medicine|dose|tablet|pill|refill|rx).*")) return "SEARCH_PRESCRIPTION";
+        if (lower.matches(".*(visit|checkup|appointment|doctor|consult|clinic|discharge).*")) return "SEARCH_VISIT_NOTE";
         return "GENERAL_SEARCH";
     }
 
-    private String generateRecordSummary(String title, String content) {
-        return String.format("Summary for '%s': Document processed by the NLP Summarization module. Key clinical markers and diagnosis findings synthesized into concise review notes.", title);
-    }
+    @Transactional(readOnly = true)
+    public List<VitalSign> getVitals() { return vitalRepository.findByUserOrderByCreatedAtDesc(userService.getCurrentAuthenticatedUser()); }
 
-    // --- Vitals ---
-    public List<VitalSign> getVitals() {
+    @Transactional
+    public VitalSign addVital(String type, String value, String timezoneHeader) {
         User user = userService.getCurrentAuthenticatedUser();
-        return vitalRepository.findByUserOrderByCreatedAtDesc(user);
+        String cleanValue = value == null ? "" : value.trim();
+        if (cleanValue.isBlank()) throw new ApiException(HttpStatus.BAD_REQUEST, "Vital reading value is required");
+        if (cleanValue.length() > 50) throw new ApiException(HttpStatus.BAD_REQUEST, "Vital reading value is too long");
+        ZoneId zoneId = adherenceService.resolveZoneId(timezoneHeader);
+        return vitalRepository.save(new VitalSign(user, defaultIfBlank(type, "Blood Pressure"), cleanValue, adherenceService.currentDate(zoneId).toString()));
     }
 
     @Transactional
-    public VitalSign addVital(String type, String value) {
+    public void deleteVital(Long id) {
         User user = userService.getCurrentAuthenticatedUser();
-        VitalSign v = new VitalSign(user, type, value, LocalDate.now().toString());
-        return vitalRepository.save(v);
+        VitalSign vital = vitalRepository.findByIdAndUser(id, user).orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Vital sign entry not found"));
+        vitalRepository.delete(vital);
     }
 
-    // --- Caregiver Support ---
+    @Transactional(readOnly = true)
     public CaregiverContact getCaregiver() {
         User user = userService.getCurrentAuthenticatedUser();
-        return caregiverRepository.findByUser(user)
-                .orElseGet(() -> new CaregiverContact(user, "", "", "", true));
+        return caregiverRepository.findByUser(user).orElseGet(() -> new CaregiverContact(user, "", "", "", false));
     }
 
     @Transactional
     public CaregiverContact saveCaregiver(CaregiverContact contact) {
         User user = userService.getCurrentAuthenticatedUser();
-        CaregiverContact existing = caregiverRepository.findByUser(user)
-                .orElseGet(() -> new CaregiverContact(user, "", "", "", true));
-
-        existing.setName(contact.getName());
-        existing.setPhone(contact.getPhone());
-        existing.setEmail(contact.getEmail());
-        existing.setNotifyOnMissedDose(contact.getNotifyOnMissedDose());
+        CaregiverContact existing = caregiverRepository.findByUser(user).orElseGet(() -> new CaregiverContact(user, "", "", "", false));
+        if (contact.getName() == null || contact.getName().isBlank()) throw new ApiException(HttpStatus.BAD_REQUEST, "Caregiver name is required");
+        existing.setName(trimOrNull(contact.getName(), 100)); existing.setPhone(trimOrNull(contact.getPhone(), 50));
+        existing.setEmail(trimOrNull(contact.getEmail(), 100)); existing.setNotifyOnMissedDose(Boolean.TRUE.equals(contact.getNotifyOnMissedDose()));
         return caregiverRepository.save(existing);
     }
 
-    public Map<String, Object> sendCaregiverAlert(String alertType) {
+    @Transactional
+    public Map<String, Object> sendCaregiverAlert(String alertType, String eventKey) {
         User user = userService.getCurrentAuthenticatedUser();
-        CaregiverContact contact = caregiverRepository.findByUser(user).orElse(null);
-
-        Map<String, Object> res = new HashMap<>();
-        if (contact != null && contact.getName() != null && !contact.getName().isBlank()) {
-            res.put("success", true);
-            res.put("message", String.format("Alert successfully dispatched to registered caregiver %s (%s). Type: %s",
-                    contact.getName(), contact.getPhone(), alertType != null ? alertType : "Missed Dose Warning"));
-        } else {
-            res.put("success", false);
-            res.put("message", "No caregiver contact configured. Please enter contact details first.");
-        }
-        return res;
+        return caregiverAlertService.triggerAlert(user, caregiverRepository.findByUser(user).orElse(null), alertType, eventKey);
     }
 
-    // --- Math helpers ---
-    private double cosineSimilarity(float[] v1, float[] v2) {
-        if (v1 == null || v2 == null || v1.length != v2.length) return 0.0;
-        double dotProduct = 0.0, normA = 0.0, normB = 0.0;
-        for (int i = 0; i < v1.length; i++) {
-            dotProduct += v1[i] * v2[i];
-            normA += v1[i] * v1[i];
-            normB += v2[i] * v2[i];
+    @Transactional(readOnly = true)
+    public List<CaregiverAlertLog> getCaregiverAlerts() { return caregiverAlertService.getAlertHistory(userService.getCurrentAuthenticatedUser()); }
+
+    private void validateMedicationFields(Medication med) {
+        if (med == null || med.getName() == null || med.getName().isBlank()) throw new ApiException(HttpStatus.BAD_REQUEST, "Medication name is required");
+        if (med.getDosage() == null || med.getDosage().isBlank()) throw new ApiException(HttpStatus.BAD_REQUEST, "Medication dosage is required");
+        if (med.getName().trim().length() > 100) throw new ApiException(HttpStatus.BAD_REQUEST, "Medication name must be at most 100 characters");
+        if (med.getDosage().trim().length() > 50) throw new ApiException(HttpStatus.BAD_REQUEST, "Dosage must be at most 50 characters");
+        if (med.getExpiryDate() != null && !med.getExpiryDate().isBlank()) {
+            try { LocalDate.parse(med.getExpiryDate().trim()); }
+            catch (DateTimeParseException e) { throw new ApiException(HttpStatus.BAD_REQUEST, "Expiry date must use YYYY-MM-DD format"); }
         }
-        double denom = Math.sqrt(normA) * Math.sqrt(normB);
-        return denom > 0.0 ? dotProduct / denom : 0.0;
     }
 
-    private float[] deserializeVector(String s) {
-        String[] parts = s.split(",");
-        float[] v = new float[parts.length];
-        for (int i = 0; i < parts.length; i++) {
-            try { v[i] = Float.parseFloat(parts[i]); } catch (Exception e) { v[i] = 0.0f; }
-        }
-        return v;
+    private String sanitizeHttpUrl(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            String scheme = URI.create(raw.trim()).getScheme();
+            if (scheme == null || (!scheme.equalsIgnoreCase("https") && !scheme.equalsIgnoreCase("http"))) {
+                throw new ApiException(HttpStatus.BAD_REQUEST, "Profile image URL must start with http:// or https://");
+            }
+            return raw.trim();
+        } catch (IllegalArgumentException e) { throw new ApiException(HttpStatus.BAD_REQUEST, "Profile image URL is invalid"); }
     }
+
+    private String trimOrNull(String s, int maxLen) {
+        if (s == null) return null;
+        String t = s.trim();
+        return t.isEmpty() ? null : (t.length() <= maxLen ? t : t.substring(0, maxLen));
+    }
+
+    private String defaultIfBlank(String s, String fallback) { return (s == null || s.isBlank()) ? fallback : s.trim(); }
 }

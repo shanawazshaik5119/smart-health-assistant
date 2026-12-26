@@ -1,26 +1,59 @@
 package com.project.docusphere.security;
 
 import io.jsonwebtoken.*;
+import io.jsonwebtoken.io.Decoders;
+import io.jsonwebtoken.io.DecodingException;
 import io.jsonwebtoken.security.Keys;
+import jakarta.annotation.PostConstruct;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
 
-import java.security.Key;
+import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
 import java.util.Date;
 
 @Component
 public class JwtTokenProvider {
 
-    @Value("${app.jwt.secret}")
+    private static final Logger log = LoggerFactory.getLogger(JwtTokenProvider.class);
+    private static final int MIN_SECRET_BYTES = 32;
+
+    @Value("${app.jwt.secret:}")
     private String jwtSecret;
 
-    @Value("${app.jwt.expiration-ms}")
+    @Value("${app.jwt.expiration-ms:86400000}")
     private long jwtExpirationMs;
 
-    private Key getSigningKey() {
-        return Keys.hmacShaKeyFor(jwtSecret.getBytes());
+    private SecretKey signingKey;
+
+    @PostConstruct
+    void init() {
+        if (jwtSecret == null || jwtSecret.isBlank()) {
+            throw new IllegalStateException(
+                    "APP_JWT_SECRET (app.jwt.secret) must be configured and at least 32 bytes long. Refusing to start without a signing secret.");
+        }
+        String trimmed = jwtSecret.trim();
+        byte[] keyBytes;
+        try {
+            // Support Base64-encoded secrets when valid and >= 32 bytes; otherwise fall back to UTF-8 bytes
+            byte[] decoded = Decoders.BASE64.decode(trimmed);
+            keyBytes = decoded.length >= MIN_SECRET_BYTES ? decoded : trimmed.getBytes(StandardCharsets.UTF_8);
+        } catch (DecodingException | IllegalArgumentException e) {
+            keyBytes = trimmed.getBytes(StandardCharsets.UTF_8);
+        }
+
+        if (keyBytes.length < MIN_SECRET_BYTES) {
+            throw new IllegalStateException(
+                    "APP_JWT_SECRET (app.jwt.secret) is too short (" + keyBytes.length + " bytes). Minimum required is " + MIN_SECRET_BYTES + " bytes.");
+        }
+        if (jwtExpirationMs <= 0) {
+            throw new IllegalStateException("app.jwt.expiration-ms must be positive.");
+        }
+        this.signingKey = Keys.hmacShaKeyFor(keyBytes);
     }
 
     public String generateToken(Authentication authentication) {
@@ -36,13 +69,13 @@ public class JwtTokenProvider {
                 .setSubject(username)
                 .setIssuedAt(now)
                 .setExpiration(expiryDate)
-                .signWith(getSigningKey(), SignatureAlgorithm.HS256)
+                .signWith(signingKey, SignatureAlgorithm.HS256)
                 .compact();
     }
 
     public String getUsernameFromJwt(String token) {
         Claims claims = Jwts.parserBuilder()
-                .setSigningKey(getSigningKey())
+                .setSigningKey(signingKey)
                 .build()
                 .parseClaimsJws(token)
                 .getBody();
@@ -52,16 +85,16 @@ public class JwtTokenProvider {
 
     public boolean validateToken(String authToken) {
         try {
-            Jwts.parserBuilder().setSigningKey(getSigningKey()).build().parseClaimsJws(authToken);
+            Jwts.parserBuilder().setSigningKey(signingKey).build().parseClaimsJws(authToken);
             return true;
-        } catch (SecurityException | MalformedJwtException e) {
-            System.err.println("Invalid JWT signature: " + e.getMessage());
+        } catch (io.jsonwebtoken.security.SecurityException | MalformedJwtException e) {
+            log.debug("Rejected JWT with invalid signature or format");
         } catch (ExpiredJwtException e) {
-            System.err.println("Expired JWT token: " + e.getMessage());
+            log.debug("Rejected expired JWT");
         } catch (UnsupportedJwtException e) {
-            System.err.println("Unsupported JWT token: " + e.getMessage());
+            log.debug("Rejected unsupported JWT");
         } catch (IllegalArgumentException e) {
-            System.err.println("JWT claims string is empty: " + e.getMessage());
+            log.debug("Rejected empty JWT claims");
         }
         return false;
     }

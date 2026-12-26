@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { documentService } from '../services/api';
+import { documentService, extractApiError } from '../services/api';
 import { UploadCloud, FileText, Trash2, Cpu, CheckCircle2, AlertCircle, Database, Layers, MessageSquareText } from 'lucide-react';
 
 const DashboardPage = () => {
@@ -18,7 +18,7 @@ const DashboardPage = () => {
       setDocuments(data);
     } catch (err) {
       console.error('Failed to load documents', err);
-      setStatusMessage({ type: 'error', text: 'Failed to load documents from database.' });
+      setStatusMessage({ type: 'error', text: extractApiError(err, 'Failed to load documents from database.') });
     } finally {
       setLoading(false);
     }
@@ -68,7 +68,7 @@ const DashboardPage = () => {
     } catch (err) {
       setStatusMessage({
         type: 'error',
-        text: err.response?.data?.error || 'Document processing and vectorization failed.',
+        text: extractApiError(err, 'Document processing and vectorization failed.'),
       });
     } finally {
       setUploading(false);
@@ -202,8 +202,8 @@ const DashboardPage = () => {
             <Database size={24} />
           </div>
           <div>
-            <div style={{ fontSize: '0.8rem', color: '#94a3b8', fontWeight: 600, textTransform: 'uppercase' }}>Persistent Store</div>
-            <div style={{ fontSize: '1.6rem', fontWeight: 800, color: '#f8fafc' }}>MySQL 8+</div>
+            <div style={{ fontSize: '0.8rem', color: 'var(--muted)', fontWeight: 600, textTransform: 'uppercase' }}>Vector Store</div>
+            <div style={{ fontSize: '1.2rem', fontWeight: 800 }}>User-Scoped</div>
           </div>
         </div>
       </div>
@@ -233,7 +233,7 @@ const DashboardPage = () => {
           Add Document to Knowledge Base
         </h3>
         <p style={{ color: '#94a3b8', fontSize: '0.85rem', marginBottom: '20px' }}>
-          Supported file formats: PDF (.pdf), Plain Text (.txt), Markdown (.md). Text will automatically be partitioned into overlapping semantic chunks.
+          Supported file formats: PDF (.pdf, text-based), Word (.docx), Plain Text (.txt), Markdown (.md). Documents are private to your account.
         </p>
 
         <form onSubmit={handleUpload} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '16px', alignItems: 'end' }}>
@@ -244,7 +244,7 @@ const DashboardPage = () => {
             <input
               id="file-upload-input"
               type="file"
-              accept=".pdf,.txt,.md"
+              accept=".pdf,.txt,.md,.docx"
               onChange={handleFileChange}
               style={{
                 width: '100%',

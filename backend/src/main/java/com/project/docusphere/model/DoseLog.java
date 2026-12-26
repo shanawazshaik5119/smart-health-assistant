@@ -1,20 +1,25 @@
 package com.project.docusphere.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "dose_logs")
+@Table(name = "dose_logs",
+        uniqueConstraints = @UniqueConstraint(name = "uk_dose_log_med_date_idx", columnNames = {"medication_id", "log_date", "dose_index"}),
+        indexes = @Index(name = "idx_dose_logs_user_date", columnList = "user_id,log_date"))
 public class DoseLog {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "medication_id", nullable = false)
     private Medication medication;
 
+    @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
@@ -43,6 +48,8 @@ public class DoseLog {
             this.takenAt = LocalDateTime.now();
         }
     }
+
+    public Long getMedicationId() { return medication != null ? medication.getId() : null; }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }

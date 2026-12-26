@@ -12,6 +12,7 @@ import java.util.Optional;
 @Repository
 public interface DoseLogRepository extends JpaRepository<DoseLog, Long> {
     List<DoseLog> findByUserAndLogDate(User user, String logDate);
+    List<DoseLog> findByUserAndLogDateBetween(User user, String startDate, String endDate);
     Optional<DoseLog> findByMedicationAndLogDateAndDoseIndex(Medication medication, String logDate, Integer doseIndex);
     List<DoseLog> findByUserOrderByLogDateDesc(User user);
 }
